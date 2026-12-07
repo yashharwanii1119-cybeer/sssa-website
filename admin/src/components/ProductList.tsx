@@ -4,29 +4,35 @@ import {
   Search,
   Filter,
   Plus,
-  Eye,
   Edit2,
   Trash2,
   Copy,
   CheckCircle,
   XCircle,
-  Star,
-  ExternalLink
+  Loader2,
+  RefreshCw,
+  AlertTriangle
 } from 'lucide-react';
 
 interface ProductListProps {
   products: Product[];
   categories: Category[];
+  loading?: boolean;
+  pendingActions?: Record<string, string>;
+  onRefresh?: () => void;
   onAddNew: () => void;
   onEdit: (product: Product) => void;
-  onDelete: (productId: string) => void;
-  onDuplicate: (product: Product) => void;
-  onToggleStatus: (productId: string) => void;
+  onDelete: (productId: string) => Promise<boolean> | void;
+  onDuplicate: (product: Product) => Promise<void> | void;
+  onToggleStatus: (productId: string) => Promise<void> | void;
 }
 
 export const ProductList: React.FC<ProductListProps> = ({
   products,
   categories,
+  loading = false,
+  pendingActions = {},
+  onRefresh,
   onAddNew,
   onEdit,
   onDelete,
@@ -36,6 +42,8 @@ export const ProductList: React.FC<ProductListProps> = ({
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedCategory, setSelectedCategory] = useState('ALL');
   const [selectedStatus, setSelectedStatus] = useState('ALL');
+  const [productToDelete, setProductToDelete] = useState<Product | null>(null);
+  const [isConfirmingDelete, setIsConfirmingDelete] = useState(false);
 
   const filtered = products.filter((p) => {
     const matchesSearch =
@@ -52,6 +60,17 @@ export const ProductList: React.FC<ProductListProps> = ({
     return matchesSearch && matchesCategory && matchesStatus;
   });
 
+  const handleConfirmDelete = async () => {
+    if (!productToDelete || isConfirmingDelete) return;
+    setIsConfirmingDelete(true);
+    try {
+      await onDelete(productToDelete.id);
+      setProductToDelete(null);
+    } finally {
+      setIsConfirmingDelete(false);
+    }
+  };
+
   return (
     <div className="space-y-6 animate-fade-in">
       {/* Header & Controls */}
@@ -63,13 +82,28 @@ export const ProductList: React.FC<ProductListProps> = ({
           </p>
         </div>
 
-        <button
-          onClick={onAddNew}
-          className="inline-flex items-center gap-2 px-4 py-2 bg-[#A77B42] text-white rounded-lg text-xs font-semibold hover:bg-[#8f6633] transition-colors cursor-pointer self-start sm:self-auto"
-        >
-          <Plus className="w-4 h-4" />
-          <span>Create Product</span>
-        </button>
+        <div className="flex items-center gap-2 self-start sm:self-auto">
+          {onRefresh && (
+            <button
+              type="button"
+              onClick={onRefresh}
+              disabled={loading}
+              className="inline-flex items-center gap-1.5 px-3 py-2 bg-white text-slate-700 border border-slate-200 rounded-lg text-xs font-semibold hover:bg-slate-50 transition-colors cursor-pointer disabled:opacity-50"
+              title="Refresh from database"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
+              <span>Sync</span>
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={onAddNew}
+            className="inline-flex items-center gap-2 px-4 py-2 bg-[#A77B42] text-white rounded-lg text-xs font-semibold hover:bg-[#8f6633] transition-colors cursor-pointer"
+          >
+            <Plus className="w-4 h-4" />
+            <span>Create Product</span>
+          </button>
+        </div>
       </div>
 
       {/* Filter and Search Bar */}
@@ -131,10 +165,21 @@ export const ProductList: React.FC<ProductListProps> = ({
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 text-xs text-slate-700">
-              {filtered.length > 0 ? (
+              {loading && products.length === 0 ? (
+                <tr>
+                  <td colSpan={6} className="py-12 text-center text-slate-400">
+                    <span className="inline-flex items-center gap-2">
+                      <Loader2 className="w-4 h-4 animate-spin text-[#A77B42]" />
+                      Loading products from database...
+                    </span>
+                  </td>
+                </tr>
+              ) : filtered.length > 0 ? (
                 filtered.map((product) => {
                   const cat = categories.find((c) => c.id === product.categoryId);
                   const sub = cat?.subcategories.find((s) => s.id === product.subcategoryId);
+                  const pendingAction = pendingActions[product.id];
+                  const isBusy = Boolean(pendingAction);
 
                   return (
                     <tr key={product.id} className="hover:bg-slate-50/60 transition-colors">
@@ -153,8 +198,12 @@ export const ProductList: React.FC<ProductListProps> = ({
                       </td>
 
                       <td className="py-3 px-4">
-                        <span className="font-medium text-slate-800">{cat?.title || 'Living Room'}</span>
-                        <p className="text-[11px] text-slate-500">{sub?.name || 'General'}</p>
+                        <span className="font-medium text-slate-800">
+                          {product.category?.title || cat?.title || '—'}
+                        </span>
+                        <p className="text-[11px] text-slate-500">
+                          {product.subcategory?.name || sub?.name || '—'}
+                        </p>
                       </td>
 
                       <td className="py-3 px-4 font-mono text-slate-600">
@@ -168,15 +217,22 @@ export const ProductList: React.FC<ProductListProps> = ({
 
                       <td className="py-3 px-4">
                         <button
+                          type="button"
+                          disabled={isBusy}
                           onClick={() => onToggleStatus(product.id)}
-                          className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider transition-colors cursor-pointer ${
+                          className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider transition-colors cursor-pointer disabled:opacity-60 disabled:cursor-wait ${
                             product.status === 'PUBLISHED'
                               ? 'bg-emerald-50 text-emerald-700 border border-emerald-200 hover:bg-emerald-100'
                               : 'bg-slate-100 text-slate-600 border border-slate-200 hover:bg-slate-200'
                           }`}
                           title="Click to toggle publish status"
                         >
-                          {product.status === 'PUBLISHED' ? (
+                          {pendingAction === 'toggling' ? (
+                            <>
+                              <Loader2 className="w-3 h-3 animate-spin" />
+                              <span>Updating</span>
+                            </>
+                          ) : product.status === 'PUBLISHED' ? (
                             <>
                               <CheckCircle className="w-3 h-3 text-emerald-600" />
                               <span>Live</span>
@@ -193,31 +249,41 @@ export const ProductList: React.FC<ProductListProps> = ({
                       <td className="py-3 px-4 text-right">
                         <div className="flex items-center justify-end gap-1">
                           <button
+                            type="button"
+                            disabled={isBusy}
                             onClick={() => onEdit(product)}
-                            className="p-1.5 text-slate-500 hover:text-[#A77B42] hover:bg-amber-50 rounded-md transition-colors"
+                            className="p-1.5 text-slate-500 hover:text-[#A77B42] hover:bg-amber-50 rounded-md transition-colors cursor-pointer disabled:opacity-40"
                             title="Edit Product"
                           >
                             <Edit2 className="w-4 h-4" />
                           </button>
 
                           <button
+                            type="button"
+                            disabled={isBusy}
                             onClick={() => onDuplicate(product)}
-                            className="p-1.5 text-slate-500 hover:text-blue-600 hover:bg-blue-50 rounded-md transition-colors"
+                            className="p-1.5 text-slate-500 hover:text-blue-600 hover:bg-blue-50 rounded-md transition-colors cursor-pointer disabled:opacity-40"
                             title="Duplicate Product"
                           >
-                            <Copy className="w-4 h-4" />
+                            {pendingAction === 'duplicating' ? (
+                              <Loader2 className="w-4 h-4 animate-spin text-blue-600" />
+                            ) : (
+                              <Copy className="w-4 h-4" />
+                            )}
                           </button>
 
                           <button
-                            onClick={() => {
-                              if (confirm(`Are you sure you want to delete "${product.name}"?`)) {
-                                onDelete(product.id);
-                              }
-                            }}
-                            className="p-1.5 text-slate-500 hover:text-red-600 hover:bg-red-50 rounded-md transition-colors"
+                            type="button"
+                            disabled={isBusy}
+                            onClick={() => setProductToDelete(product)}
+                            className="p-1.5 text-slate-500 hover:text-red-600 hover:bg-red-50 rounded-md transition-colors cursor-pointer disabled:opacity-40"
                             title="Delete Product"
                           >
-                            <Trash2 className="w-4 h-4" />
+                            {pendingAction === 'deleting' ? (
+                              <Loader2 className="w-4 h-4 animate-spin text-red-600" />
+                            ) : (
+                              <Trash2 className="w-4 h-4" />
+                            )}
                           </button>
                         </div>
                       </td>
@@ -235,6 +301,66 @@ export const ProductList: React.FC<ProductListProps> = ({
           </table>
         </div>
       </div>
+
+      {/* In-App Delete Confirmation Modal */}
+      {productToDelete && (
+        <div
+          className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="delete-modal-title"
+        >
+          <div className="bg-white rounded-xl border border-slate-200 shadow-2xl max-w-md w-full p-6 space-y-4">
+            <div className="flex items-start gap-3">
+              <div className="w-10 h-10 rounded-full bg-red-50 border border-red-200 text-red-600 flex items-center justify-center shrink-0">
+                <AlertTriangle className="w-5 h-5" />
+              </div>
+              <div className="space-y-1">
+                <h3 id="delete-modal-title" className="text-base font-bold text-slate-800">
+                  Delete Product
+                </h3>
+                <p className="text-xs text-slate-600 leading-relaxed">
+                  Are you sure you want to permanently delete{' '}
+                  <strong className="text-slate-800">"{productToDelete.name}"</strong>
+                  {productToDelete.sku ? (
+                    <span className="font-mono text-slate-500"> ({productToDelete.sku})</span>
+                  ) : null}
+                  ? This will remove it from the database and public storefront.
+                </p>
+              </div>
+            </div>
+
+            <div className="flex items-center justify-end gap-2.5 pt-2">
+              <button
+                type="button"
+                disabled={isConfirmingDelete}
+                onClick={() => setProductToDelete(null)}
+                className="px-4 py-2 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg transition-colors cursor-pointer disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={isConfirmingDelete}
+                onClick={handleConfirmDelete}
+                className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-red-600 hover:bg-red-700 rounded-lg transition-colors cursor-pointer disabled:opacity-60"
+              >
+                {isConfirmingDelete ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <span>Deleting...</span>
+                  </>
+                ) : (
+                  <>
+                    <Trash2 className="w-3.5 h-3.5" />
+                    <span>Delete Permanently</span>
+                  </>
+                )}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

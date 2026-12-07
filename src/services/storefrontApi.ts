@@ -21,58 +21,72 @@ export const resolveProductImageUrl = (url?: string): string => {
 };
 
 export const storefrontApiService = {
-  // Fetch published products from Neon DB with fallback to base curated catalog
+  // Fetch published products from Neon DB with fallback to base catalog only if backend is unreachable
   async getPublishedProducts(params?: {
     category?: string;
     subcategory?: string;
     search?: string;
   }): Promise<ProductItem[]> {
     try {
-      const query = new URLSearchParams();
-      query.set('limit', '100');
-      if (params?.category && params.category !== 'all') query.set('category', params.category);
-      if (params?.subcategory) query.set('subcategory', params.subcategory);
-      if (params?.search) query.set('search', params.search);
+      const fetchPage = async (page: number) => {
+        const query = new URLSearchParams();
+        query.set('limit', '500');
+        query.set('page', String(page));
+        if (params?.category && params.category !== 'all') query.set('category', params.category);
+        if (params?.subcategory) query.set('subcategory', params.subcategory);
+        if (params?.search) query.set('search', params.search);
 
-      const controller = new AbortController();
-      const timeoutId = setTimeout(() => controller.abort(), 8000);
+        const controller = new AbortController();
+        const timeoutId = setTimeout(() => controller.abort(), 10000);
 
-      const res = await fetch(`${API_BASE_URL}/api/public/products?${query.toString()}`, {
-        signal: controller.signal,
-      });
-      clearTimeout(timeoutId);
+        try {
+          const res = await fetch(`${API_BASE_URL}/api/public/products?${query.toString()}`, {
+            signal: controller.signal,
+            cache: 'no-store',
+          });
+          return res;
+        } finally {
+          clearTimeout(timeoutId);
+        }
+      };
 
-      if (res.ok) {
-        const data = await res.json();
-        const apiProducts: ProductItem[] = (data.products || []).map((p: any) => ({
+      const firstRes = await fetchPage(1);
+
+      if (firstRes.ok) {
+        const firstData = await firstRes.json();
+        const rawProducts: any[] = [...(firstData.products || [])];
+        const totalPages = firstData.pagination?.totalPages || 1;
+
+        for (let page = 2; page <= totalPages; page++) {
+          const nextRes = await fetchPage(page);
+          if (!nextRes.ok) break;
+          const nextData = await nextRes.json();
+          if (Array.isArray(nextData.products)) {
+            rawProducts.push(...nextData.products);
+          }
+        }
+
+        // Neon DB is the single source of truth: do NOT re-inject deleted/draft items from static productsData
+        return rawProducts.map((p: any) => ({
           ...p,
+          tags: Array.isArray(p.tags) ? p.tags : [],
           image: resolveProductImageUrl(p.image),
           gallery: Array.isArray(p.gallery) ? p.gallery.map((g: string) => resolveProductImageUrl(g)) : [],
         }));
-
-        // Deduplication & Priority Merge:
-        // Live products from Neon DB are the absolute source of truth.
-        // Base catalog items are only kept if their name or SKU is not already defined in the live database.
-        const liveNames = new Set(apiProducts.map((p) => p.name.trim().toLowerCase()));
-        const liveSkus = new Set(apiProducts.filter((p) => p.sku).map((p) => p.sku!.trim().toLowerCase()));
-
-        const combined = [...apiProducts];
-
-        for (const baseItem of productsData) {
-          const nameCollision = liveNames.has(baseItem.name.trim().toLowerCase());
-          const skuCollision = (baseItem as any).sku && liveSkus.has((baseItem as any).sku.trim().toLowerCase());
-
-          if (!nameCollision && !skuCollision) {
-            combined.push(baseItem);
-          }
-        }
-        return combined;
       }
     } catch (err) {
-      console.warn('[Storefront API] Live backend offline or delayed, rendering curated fallback catalog.', err);
+      console.warn('[Storefront API] Live backend offline or delayed, rendering offline fallback catalog.', err);
     }
 
-    // Baseline offline fallback
-    return productsData;
+    // Offline fallback only when backend could not be reached
+    return productsData.filter((p) => {
+      if (params?.category && params.category !== 'all' && p.categorySlug.toLowerCase() !== params.category.toLowerCase()) {
+        return false;
+      }
+      if (params?.subcategory && p.subcategorySlug.toLowerCase() !== params.subcategory.toLowerCase()) {
+        return false;
+      }
+      return true;
+    });
   },
 };

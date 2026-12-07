@@ -29,54 +29,38 @@ export const ProductForm: React.FC<ProductFormProps> = ({
 }) => {
   const isEditing = Boolean(initialProduct);
 
-  const [formData, setFormData] = useState({
-    name: initialProduct?.name || '',
-    sku: initialProduct?.sku || '',
-    categoryId: initialProduct?.categoryId || categories[0]?.id || '',
-    subcategoryId: initialProduct?.subcategoryId || categories[0]?.subcategories[0]?.id || '',
-    status: initialProduct?.status || 'DRAFT',
-    isFeatured: initialProduct?.isFeatured || false,
-    shortDescription: initialProduct?.shortDescription || '',
-    description: initialProduct?.description || '',
-    material: initialProduct?.material || 'Solid Mango Wood & Brass Hardware',
-    woodType: initialProduct?.woodType || 'Mango Wood',
-    finish: initialProduct?.finish || 'Hand-Rubbed Walnut Patina',
-    colour: initialProduct?.colour || 'Walnut Brown',
-    dimensions: initialProduct?.dimensions || '',
-    weight: initialProduct?.weight || '',
-    customizationAvailable: initialProduct?.customizationAvailable ?? true,
-    mainImage: initialProduct?.mainImage || '',
-    tags: initialProduct?.tags?.join(', ') || '',
+  const buildInitialFormState = (product?: Product | null) => ({
+    name: product?.name || '',
+    sku: product?.sku || '',
+    categoryId: product?.categoryId || categories[0]?.id || '',
+    subcategoryId: product?.subcategoryId || categories[0]?.subcategories[0]?.id || '',
+    status: product?.status || 'DRAFT',
+    isFeatured: product?.isFeatured || false,
+    shortDescription: product?.shortDescription || '',
+    description: product?.description || '',
+    material: product?.material || 'Solid Mango Wood & Brass Hardware',
+    woodType: product?.woodType || 'Mango Wood',
+    finish: product?.finish || 'Hand-Rubbed Walnut Patina',
+    colour: product?.colour || 'Walnut Brown',
+    dimensions: product?.dimensions || '',
+    weight: product?.weight || '',
+    customizationAvailable: product?.customizationAvailable ?? true,
+    mainImage: product?.mainImage || '',
+    tags: product?.tags?.join(', ') || '',
   });
+
+  const [formData, setFormData] = useState(() => buildInitialFormState(initialProduct));
 
   const [galleryImages, setGalleryImages] = useState<ProductImage[]>(
     initialProduct?.images || []
   );
 
-  // Sync state when initialProduct prop changes (e.g. switching between products to edit)
+  // Sync or reset state when switching between editing a product and creating a new one
   useEffect(() => {
-    if (initialProduct) {
-      setFormData({
-        name: initialProduct.name || '',
-        sku: initialProduct.sku || '',
-        categoryId: initialProduct.categoryId || categories[0]?.id || '',
-        subcategoryId: initialProduct.subcategoryId || categories[0]?.subcategories[0]?.id || '',
-        status: initialProduct.status || 'DRAFT',
-        isFeatured: initialProduct.isFeatured || false,
-        shortDescription: initialProduct.shortDescription || '',
-        description: initialProduct.description || '',
-        material: initialProduct.material || 'Solid Mango Wood & Brass Hardware',
-        woodType: initialProduct.woodType || 'Mango Wood',
-        finish: initialProduct.finish || 'Hand-Rubbed Walnut Patina',
-        colour: initialProduct.colour || 'Walnut Brown',
-        dimensions: initialProduct.dimensions || '',
-        weight: initialProduct.weight || '',
-        customizationAvailable: initialProduct.customizationAvailable ?? true,
-        mainImage: initialProduct.mainImage || '',
-        tags: initialProduct.tags?.join(', ') || '',
-      });
-      setGalleryImages(initialProduct.images || []);
-    }
+    setFormData(buildInitialFormState(initialProduct));
+    setGalleryImages(initialProduct?.images || []);
+    setUploadError(null);
+    setSuccessMessage(null);
   }, [initialProduct, categories]);
 
   const [imageUrlInput, setImageUrlInput] = useState('');
@@ -308,24 +292,29 @@ export const ProductForm: React.FC<ProductFormProps> = ({
     const targetStatus = forcePublish ? 'PUBLISHED' : (formData.status as any);
 
     const payload: Partial<Product> = {
-      ...initialProduct,
       name: formData.name.trim(),
-      sku: formData.sku.trim() || undefined,
+      sku: (formData.sku.trim() || null) as any,
       categoryId: formData.categoryId,
       subcategoryId: formData.subcategoryId,
       status: targetStatus,
       isFeatured: formData.isFeatured,
-      shortDescription: formData.shortDescription.trim() || undefined,
-      description: formData.description.trim() || undefined,
-      material: formData.material.trim() || undefined,
-      woodType: formData.woodType.trim() || undefined,
-      finish: formData.finish.trim() || undefined,
-      colour: formData.colour.trim() || undefined,
-      dimensions: formData.dimensions.trim() || undefined,
-      weight: formData.weight.trim() || undefined,
+      shortDescription: (formData.shortDescription.trim() || null) as any,
+      description: (formData.description.trim() || null) as any,
+      material: (formData.material.trim() || null) as any,
+      woodType: (formData.woodType.trim() || null) as any,
+      finish: (formData.finish.trim() || null) as any,
+      colour: (formData.colour.trim() || null) as any,
+      dimensions: (formData.dimensions.trim() || null) as any,
+      weight: (formData.weight.trim() || null) as any,
       customizationAvailable: formData.customizationAvailable,
       mainImage: formData.mainImage.trim(),
-      images: galleryImages,
+      images: galleryImages.map((img, idx) => ({
+        id: img.id,
+        url: img.url,
+        publicId: img.publicId ?? null,
+        altText: img.altText ?? null,
+        order: img.order ?? idx,
+      })) as any,
       tags: formData.tags
         .split(',')
         .map((t) => t.trim())

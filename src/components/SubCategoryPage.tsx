@@ -1,7 +1,7 @@
 import React, { useState, useMemo, useEffect } from 'react';
 import { Search, ArrowRight, ArrowLeft, Eye, Mail, Sparkles, SlidersHorizontal } from 'lucide-react';
 import { CollectionItem, SubCategoryItem } from '../data/collections';
-import { productsData, ProductItem } from '../data/products';
+import { ProductItem } from '../data/products';
 import { openWhatsAppEnquiry } from '../utils/whatsapp';
 import { storefrontApiService } from '../services/storefrontApi';
 import { getAssetPath } from '../utils/paths';
@@ -29,16 +29,19 @@ export const SubCategoryPage: React.FC<SubCategoryPageProps> = ({
 }) => {
   void onOpenEnquiry;
   const [searchQuery, setSearchQuery] = useState('');
-  const [liveProducts, setLiveProducts] = useState<ProductItem[]>(productsData);
+  const [liveProducts, setLiveProducts] = useState<ProductItem[]>([]);
+  const [isLoadingProducts, setIsLoadingProducts] = useState<boolean>(true);
 
   useEffect(() => {
     let isMounted = true;
+    setIsLoadingProducts(true);
     storefrontApiService.getPublishedProducts({
       category: category.slug,
       subcategory: subcategory.slug,
     }).then((data) => {
-      if (isMounted && data.length > 0) {
+      if (isMounted) {
         setLiveProducts(data);
+        setIsLoadingProducts(false);
       }
     });
     return () => {
@@ -218,8 +221,12 @@ export const SubCategoryPage: React.FC<SubCategoryPageProps> = ({
 
         </div>
 
-        {/* 5. Responsive product grid containing mock product cards */}
-        {filteredProducts.length > 0 ? (
+        {/* 5. Responsive product grid containing product cards */}
+        {isLoadingProducts ? (
+          <div className="py-20 text-center text-xs uppercase tracking-widest text-[#7D6E63]">
+            Loading {subcategory.name} designs...
+          </div>
+        ) : filteredProducts.length > 0 ? (
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-8 mb-16">
             {filteredProducts.map((product) => (
               <div

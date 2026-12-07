@@ -1,7 +1,7 @@
 import React, { useState, useMemo, useRef, useEffect } from 'react';
 import { Search, ArrowRight, ArrowLeft, Eye, Mail, ChevronRight, ChevronDown, SlidersHorizontal } from 'lucide-react';
 import { collectionsData } from '../data/collections';
-import { productsData, ProductItem } from '../data/products';
+import { ProductItem } from '../data/products';
 import { openWhatsAppEnquiry } from '../utils/whatsapp';
 import { storefrontApiService } from '../services/storefrontApi';
 import { getAssetPath } from '../utils/paths';
@@ -39,13 +39,16 @@ export const AllCollectionsPage: React.FC<AllCollectionsPageProps> = ({
   const categories = useMemo(() => collectionsData, []);
 
   // Live product list synced with backend Neon DB
-  const [liveProducts, setLiveProducts] = useState<ProductItem[]>(productsData);
+  const [liveProducts, setLiveProducts] = useState<ProductItem[]>([]);
+  const [isLoadingProducts, setIsLoadingProducts] = useState<boolean>(true);
 
   useEffect(() => {
     let isMounted = true;
+    setIsLoadingProducts(true);
     storefrontApiService.getPublishedProducts().then((data) => {
-      if (isMounted && data.length > 0) {
+      if (isMounted) {
         setLiveProducts(data);
+        setIsLoadingProducts(false);
       }
     });
     return () => {
@@ -513,7 +516,11 @@ export const AllCollectionsPage: React.FC<AllCollectionsPageProps> = ({
           </div>
 
           {/* Products Grid */}
-          {filteredProducts.length > 0 ? (
+          {isLoadingProducts ? (
+            <div className="py-20 text-center text-xs uppercase tracking-widest text-[#7D6E63]">
+              Loading handcrafted collections...
+            </div>
+          ) : filteredProducts.length > 0 ? (
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-8">
               {filteredProducts.map((product) => (
                 <div

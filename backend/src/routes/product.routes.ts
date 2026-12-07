@@ -1,9 +1,29 @@
 import { Router, Response, NextFunction } from 'express';
+import { Prisma } from '@prisma/client';
 import { z } from 'zod';
 import prisma from '../config/prisma.js';
 import { authenticateToken, AuthRequest } from '../middleware/auth.middleware.js';
 
 const router = Router();
+
+// Map known Prisma errors to explicit HTTP status codes instead of generic 500s
+function handlePrismaError(err: unknown, res: Response, next: NextFunction): void {
+  if (err instanceof Prisma.PrismaClientKnownRequestError) {
+    if (err.code === 'P2002') {
+      res.status(409).json({ message: 'A product with this SKU or slug already exists.' });
+      return;
+    }
+    if (err.code === 'P2025') {
+      res.status(404).json({ message: 'Product not found or already deleted.' });
+      return;
+    }
+    if (err.code === 'P2003') {
+      res.status(400).json({ message: 'Invalid category or subcategory selected.' });
+      return;
+    }
+  }
+  next(err);
+}
 
 // Zod Schema for Product validation
 const productSchema = z.object({
@@ -45,8 +65,8 @@ router.get('/', authenticateToken, async (req: AuthRequest, res: Response, next:
       status = ''
     } = req.query;
 
-    const pageNum = parseInt(page as string, 10) || 1;
-    const take = parseInt(limit as string, 10) || 10;
+    const pageNum = Math.max(1, parseInt(page as string, 10) || 1);
+    const take = Math.min(500, Math.max(1, parseInt(limit as string, 10) || 50));
     const skip = (pageNum - 1) * take;
 
     const where: any = {};
@@ -86,6 +106,7 @@ router.get('/', authenticateToken, async (req: AuthRequest, res: Response, next:
       prisma.product.count({ where }),
     ]);
 
+    res.set('Cache-Control', 'no-store');
     res.json({
       products,
       pagination: {
@@ -172,12 +193,13 @@ router.post('/', authenticateToken, async (req: AuthRequest, res: Response, next
 
     const data = parsed.data;
     const slug = generateSlug(data.name);
+    const normalizedSku = data.sku && data.sku.trim() ? data.sku.trim() : null;
 
     const product = await prisma.product.create({
       data: {
         name: data.name,
         slug,
-        sku: data.sku || undefined,
+        sku: normalizedSku,
         categoryId: data.categoryId,
         subcategoryId: data.subcategoryId,
         status: data.status,
@@ -212,7 +234,7 @@ router.post('/', authenticateToken, async (req: AuthRequest, res: Response, next
 
     res.status(201).json(product);
   } catch (err) {
-    next(err);
+    handlePrismaError(err, res, next);
   }
 });
 
@@ -226,50 +248,52 @@ router.put('/:id', authenticateToken, async (req: AuthRequest, res: Response, ne
     }
 
     const data = parsed.data;
+    const normalizedSku = data.sku && data.sku.trim() ? data.sku.trim() : null;
 
-    // Delete existing gallery images and recreate with updated order
-    await prisma.productImage.deleteMany({ where: { productId: req.params.id } });
+    const updated = await prisma.$transaction(async (tx) => {
+      await tx.productImage.deleteMany({ where: { productId: req.params.id } });
 
-    const updated = await prisma.product.update({
-      where: { id: req.params.id },
-      data: {
-        name: data.name,
-        sku: data.sku || undefined,
-        categoryId: data.categoryId,
-        subcategoryId: data.subcategoryId,
-        status: data.status,
-        isFeatured: data.isFeatured,
-        shortDescription: data.shortDescription,
-        description: data.description,
-        material: data.material,
-        woodType: data.woodType,
-        finish: data.finish,
-        colour: data.colour,
-        dimensions: data.dimensions,
-        weight: data.weight,
-        customizationAvailable: data.customizationAvailable,
-        mainImage: data.mainImage,
-        mainImagePublicId: data.mainImagePublicId,
-        tags: data.tags,
-        images: {
-          create: data.images.map((img, idx) => ({
-            url: img.url,
-            publicId: img.publicId,
-            altText: img.altText,
-            order: img.order || idx,
-          })),
+      return tx.product.update({
+        where: { id: req.params.id },
+        data: {
+          name: data.name,
+          sku: normalizedSku,
+          categoryId: data.categoryId,
+          subcategoryId: data.subcategoryId,
+          status: data.status,
+          isFeatured: data.isFeatured,
+          shortDescription: data.shortDescription,
+          description: data.description,
+          material: data.material,
+          woodType: data.woodType,
+          finish: data.finish,
+          colour: data.colour,
+          dimensions: data.dimensions,
+          weight: data.weight,
+          customizationAvailable: data.customizationAvailable,
+          mainImage: data.mainImage,
+          mainImagePublicId: data.mainImagePublicId,
+          tags: data.tags,
+          images: {
+            create: data.images.map((img, idx) => ({
+              url: img.url,
+              publicId: img.publicId,
+              altText: img.altText,
+              order: img.order || idx,
+            })),
+          },
         },
-      },
-      include: {
-        category: true,
-        subcategory: true,
-        images: true,
-      },
+        include: {
+          category: true,
+          subcategory: true,
+          images: true,
+        },
+      });
     });
 
     res.json(updated);
   } catch (err) {
-    next(err);
+    handlePrismaError(err, res, next);
   }
 });
 
@@ -290,7 +314,7 @@ router.patch('/:id/status', authenticateToken, async (req: AuthRequest, res: Res
 
     res.json(updated);
   } catch (err) {
-    next(err);
+    handlePrismaError(err, res, next);
   }
 });
 
@@ -310,11 +334,20 @@ router.post('/:id/duplicate', authenticateToken, async (req: AuthRequest, res: R
     const copyName = `${original.name} (Copy)`;
     const copySlug = generateSlug(copyName);
 
+    let copySku: string | null = null;
+    if (original.sku) {
+      const candidate = `${original.sku}-COPY`;
+      const existing = await prisma.product.findUnique({ where: { sku: candidate } });
+      copySku = existing
+        ? `${original.sku}-COPY-${Math.random().toString(36).substring(2, 6).toUpperCase()}`
+        : candidate;
+    }
+
     const duplicated = await prisma.product.create({
       data: {
         name: copyName,
         slug: copySlug,
-        sku: original.sku ? `${original.sku}-COPY` : null,
+        sku: copySku,
         status: 'DRAFT',
         isFeatured: false,
         categoryId: original.categoryId,
@@ -349,7 +382,7 @@ router.post('/:id/duplicate', authenticateToken, async (req: AuthRequest, res: R
 
     res.status(201).json(duplicated);
   } catch (err) {
-    next(err);
+    handlePrismaError(err, res, next);
   }
 });
 
@@ -357,9 +390,9 @@ router.post('/:id/duplicate', authenticateToken, async (req: AuthRequest, res: R
 router.delete('/:id', authenticateToken, async (req: AuthRequest, res: Response, next: NextFunction): Promise<void> => {
   try {
     await prisma.product.delete({ where: { id: req.params.id } });
-    res.json({ message: 'Product deleted successfully' });
+    res.json({ deleted: true, id: req.params.id, message: 'Product deleted successfully' });
   } catch (err) {
-    next(err);
+    handlePrismaError(err, res, next);
   }
 });
 

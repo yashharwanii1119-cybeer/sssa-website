@@ -22,19 +22,25 @@ app.use(express.urlencoded({ extended: true, limit: '10mb' }));
 app.use('/uploads', express.static(path.join(process.cwd(), 'dist', 'uploads')));
 
 // CORS configuration
+const normalizeOrigin = (origin: string): string => origin.trim().replace(/\/$/, '');
+
 const allowedOrigins = [
   'http://localhost:5173',
   'http://localhost:5174',
+  'https://shreeshivshaktiart.com',
+  'https://www.shreeshivshaktiart.com',
   'https://yashharwanii1119-cybeer.github.io',
   'https://admin.shreeshivshaktiart.com',
   'https://sssa-website.vercel.app',
   ...(process.env.CLIENT_ORIGIN ? process.env.CLIENT_ORIGIN.split(',') : []),
   ...(process.env.ADMIN_ORIGIN ? process.env.ADMIN_ORIGIN.split(',') : [])
-];
+]
+  .map(normalizeOrigin)
+  .filter(Boolean);
 
 app.use(cors({
   origin: (origin, callback) => {
-    if (!origin || allowedOrigins.includes(origin)) {
+    if (!origin || allowedOrigins.includes(normalizeOrigin(origin))) {
       callback(null, true);
     } else if (process.env.NODE_ENV !== 'production') {
       callback(null, true); // Permissive in dev only

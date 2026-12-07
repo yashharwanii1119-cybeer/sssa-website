@@ -2,6 +2,15 @@ import { Category, Product, DashboardStats } from '../types';
 
 const API_BASE_URL = import.meta.env.VITE_API_URL || 'https://sssa-website.onrender.com';
 
+export class ApiError extends Error {
+  status: number;
+  constructor(message: string, status: number) {
+    super(message);
+    this.name = 'ApiError';
+    this.status = status;
+  }
+}
+
 function getAuthHeaders(): HeadersInit {
   const token = localStorage.getItem('sssa_admin_token');
   return {
@@ -10,16 +19,28 @@ function getAuthHeaders(): HeadersInit {
   };
 }
 
+async function requestJson<T>(path: string, init: RequestInit = {}): Promise<T> {
+  const res = await fetch(`${API_BASE_URL}${path}`, {
+    ...init,
+    headers: {
+      ...getAuthHeaders(),
+      ...(init.headers || {}),
+    },
+  });
+
+  if (!res.ok) {
+    const errBody = await res.json().catch(() => ({}));
+    const message = errBody.message || `Request failed (${res.status} ${res.statusText})`;
+    throw new ApiError(message, res.status);
+  }
+
+  return res.json();
+}
+
 export const adminApiService = {
   // Fetch categories from Neon DB
   async getCategories(): Promise<Category[]> {
-    const res = await fetch(`${API_BASE_URL}/api/categories`, {
-      headers: getAuthHeaders(),
-    });
-    if (!res.ok) {
-      throw new Error(`Failed to load categories: ${res.status} ${res.statusText}`);
-    }
-    return res.json();
+    return requestJson<Category[]>('/api/categories', { cache: 'no-store' });
   },
 
   // Fetch all products with search & filters
@@ -37,90 +58,61 @@ export const adminApiService = {
     if (params?.category) query.set('category', params.category);
     if (params?.status) query.set('status', params.status);
 
-    const res = await fetch(`${API_BASE_URL}/api/products?${query.toString()}`, {
-      headers: getAuthHeaders(),
-    });
-    if (!res.ok) {
-      throw new Error(`Failed to load products: ${res.status} ${res.statusText}`);
-    }
-    return res.json();
+    return requestJson<{ products: Product[]; pagination: any }>(
+      `/api/products?${query.toString()}`,
+      { cache: 'no-store' }
+    );
   },
 
   // Fetch Dashboard Stats
   async getStats(): Promise<DashboardStats> {
-    const res = await fetch(`${API_BASE_URL}/api/products/stats`, {
-      headers: getAuthHeaders(),
-    });
-    if (!res.ok) {
-      throw new Error(`Failed to load stats: ${res.statusText}`);
-    }
-    return res.json();
+    return requestJson<DashboardStats>('/api/products/stats', { cache: 'no-store' });
   },
 
   // Create Product in Neon DB
   async createProduct(productData: Partial<Product>): Promise<Product> {
-    const res = await fetch(`${API_BASE_URL}/api/products`, {
+    return requestJson<Product>('/api/products', {
       method: 'POST',
-      headers: getAuthHeaders(),
       body: JSON.stringify(productData),
     });
-    if (!res.ok) {
-      const err = await res.json().catch(() => ({}));
-      throw new Error(err.message || `Failed to create product (${res.status})`);
-    }
-    return res.json();
   },
 
   // Update Product in Neon DB
   async updateProduct(id: string, productData: Partial<Product>): Promise<Product> {
-    const res = await fetch(`${API_BASE_URL}/api/products/${id}`, {
+    return requestJson<Product>(`/api/products/${id}`, {
       method: 'PUT',
-      headers: getAuthHeaders(),
       body: JSON.stringify(productData),
     });
-    if (!res.ok) {
-      const err = await res.json().catch(() => ({}));
-      throw new Error(err.message || `Failed to update product (${res.status})`);
-    }
-    return res.json();
   },
 
   // Quick Toggle Status (PUBLISHED / DRAFT)
-  async toggleStatus(id: string, status: 'PUBLISHED' | 'DRAFT'): Promise<{ id: string; name: string; status: string }> {
-    const res = await fetch(`${API_BASE_URL}/api/products/${id}/status`, {
-      method: 'PATCH',
-      headers: getAuthHeaders(),
-      body: JSON.stringify({ status }),
-    });
-    if (!res.ok) {
-      const err = await res.json().catch(() => ({}));
-      throw new Error(err.message || `Failed to change status (${res.status})`);
-    }
-    return res.json();
+  async toggleStatus(
+    id: string,
+    status: 'PUBLISHED' | 'DRAFT'
+  ): Promise<{ id: string; name: string; status: string }> {
+    return requestJson<{ id: string; name: string; status: string }>(
+      `/api/products/${id}/status`,
+      {
+        method: 'PATCH',
+        body: JSON.stringify({ status }),
+      }
+    );
   },
 
   // Duplicate Product
   async duplicateProduct(id: string): Promise<Product> {
-    const res = await fetch(`${API_BASE_URL}/api/products/${id}/duplicate`, {
+    return requestJson<Product>(`/api/products/${id}/duplicate`, {
       method: 'POST',
-      headers: getAuthHeaders(),
     });
-    if (!res.ok) {
-      const err = await res.json().catch(() => ({}));
-      throw new Error(err.message || `Failed to duplicate product (${res.status})`);
-    }
-    return res.json();
   },
 
   // Delete Product
-  async deleteProduct(id: string): Promise<void> {
-    const res = await fetch(`${API_BASE_URL}/api/products/${id}`, {
-      method: 'DELETE',
-      headers: getAuthHeaders(),
-    });
-    if (!res.ok) {
-      const err = await res.json().catch(() => ({}));
-      throw new Error(err.message || `Failed to delete product (${res.status})`);
-    }
+  async deleteProduct(id: string): Promise<{ deleted?: boolean; id?: string; message?: string }> {
+    return requestJson<{ deleted?: boolean; id?: string; message?: string }>(
+      `/api/products/${id}`,
+      {
+        method: 'DELETE',
+      }
+    );
   },
 };

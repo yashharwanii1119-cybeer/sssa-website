@@ -14,8 +14,8 @@ router.get('/products', async (req: Request, res: Response, next: NextFunction):
       search = '',
     } = req.query;
 
-    const pageNum = parseInt(page as string, 10) || 1;
-    const take = parseInt(limit as string, 10) || 30;
+    const pageNum = Math.max(1, parseInt(page as string, 10) || 1);
+    const take = Math.min(500, Math.max(1, parseInt(limit as string, 10) || 100));
     const skip = (pageNum - 1) * take;
 
     const where: any = {
@@ -71,6 +71,7 @@ router.get('/products', async (req: Request, res: Response, next: NextFunction):
       gallery: p.images.map((img) => img.url),
     }));
 
+    res.set('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
     res.json({
       products: formatted,
       pagination: {
