@@ -8,10 +8,10 @@ const router = Router();
 router.get('/', authenticateToken, async (_req: AuthRequest, res: Response, next: NextFunction): Promise<void> => {
   try {
     const categories = await prisma.category.findMany({
-      orderBy: { displayOrder: 'asc' },
+      orderBy: [{ displayOrder: 'asc' }, { id: 'asc' }],
       include: {
         subcategories: {
-          orderBy: { displayOrder: 'asc' },
+          orderBy: [{ displayOrder: 'asc' }, { id: 'asc' }],
           include: {
             _count: { select: { products: true } },
           },
@@ -20,6 +20,7 @@ router.get('/', authenticateToken, async (_req: AuthRequest, res: Response, next
       },
     });
 
+    res.set('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
     res.json(categories);
   } catch (err) {
     next(err);

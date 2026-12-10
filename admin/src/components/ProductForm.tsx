@@ -279,6 +279,7 @@ export const ProductForm: React.FC<ProductFormProps> = ({
 
   const handleSubmit = async (e: React.FormEvent, forcePublish: boolean = false) => {
     if (e && e.preventDefault) e.preventDefault();
+    if (isSubmitting) return;
     setUploadError(null);
     setSuccessMessage(null);
 

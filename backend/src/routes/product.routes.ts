@@ -96,7 +96,7 @@ router.get('/', authenticateToken, async (req: AuthRequest, res: Response, next:
         where,
         skip,
         take,
-        orderBy: { updatedAt: 'desc' },
+        orderBy: [{ updatedAt: 'desc' }, { id: 'asc' }],
         include: {
           category: { select: { id: true, title: true, slug: true } },
           subcategory: { select: { id: true, name: true, slug: true } },
@@ -131,7 +131,7 @@ router.get('/stats', authenticateToken, async (_req: AuthRequest, res: Response,
       prisma.category.count(),
       prisma.product.findMany({
         take: 5,
-        orderBy: { createdAt: 'desc' },
+        orderBy: [{ createdAt: 'desc' }, { id: 'asc' }],
         include: {
           category: { select: { title: true } },
           subcategory: { select: { name: true } },
@@ -139,6 +139,7 @@ router.get('/stats', authenticateToken, async (_req: AuthRequest, res: Response,
       }),
     ]);
 
+    res.set('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
     res.json({
       totalProducts: total,
       publishedProducts: published,

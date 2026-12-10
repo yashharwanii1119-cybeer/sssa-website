@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useRef, useEffect } from 'react';
+import React, { useState, useMemo, useRef, useEffect, useCallback } from 'react';
 import { Search, ArrowRight, ArrowLeft, Eye, Mail, ChevronRight, ChevronDown, SlidersHorizontal } from 'lucide-react';
 import { collectionsData } from '../data/collections';
 import { ProductItem } from '../data/products';
@@ -38,23 +38,33 @@ export const AllCollectionsPage: React.FC<AllCollectionsPageProps> = ({
 
   const categories = useMemo(() => collectionsData, []);
 
-  // Live product list synced with backend Neon DB
+  // Live product list synced strictly with backend Neon DB
   const [liveProducts, setLiveProducts] = useState<ProductItem[]>([]);
   const [isLoadingProducts, setIsLoadingProducts] = useState<boolean>(true);
+  const [catalogError, setCatalogError] = useState<string | null>(null);
+
+  const loadCatalog = useCallback(async (isActiveCheck?: () => boolean) => {
+    setIsLoadingProducts(true);
+    setCatalogError(null);
+    const result = await storefrontApiService.getPublishedCatalog();
+    if (isActiveCheck && !isActiveCheck()) return;
+
+    if (result.source === 'error') {
+      setCatalogError(result.error || 'Unable to load live catalog.');
+      setLiveProducts([]);
+    } else {
+      setLiveProducts(result.products);
+    }
+    setIsLoadingProducts(false);
+  }, []);
 
   useEffect(() => {
     let isMounted = true;
-    setIsLoadingProducts(true);
-    storefrontApiService.getPublishedProducts().then((data) => {
-      if (isMounted) {
-        setLiveProducts(data);
-        setIsLoadingProducts(false);
-      }
-    });
+    loadCatalog(() => isMounted);
     return () => {
       isMounted = false;
     };
-  }, []);
+  }, [loadCatalog]);
 
   // Update selection when props change
   useEffect(() => {
@@ -519,6 +529,24 @@ export const AllCollectionsPage: React.FC<AllCollectionsPageProps> = ({
           {isLoadingProducts ? (
             <div className="py-20 text-center text-xs uppercase tracking-widest text-[#7D6E63]">
               Loading handcrafted collections...
+            </div>
+          ) : catalogError ? (
+            <div className="py-20 text-center max-w-md mx-auto space-y-4 bg-white border border-[#EAE0D2] p-8">
+              <div className="w-12 h-12 rounded-full bg-[#EAE0D2]/60 flex items-center justify-center mx-auto text-[#A77B42]">
+                <Search className="w-6 h-6" />
+              </div>
+              <h3 className="text-xl font-serif text-[#382419]">Unable to Load Live Catalog</h3>
+              <p className="text-xs text-[#59534C] font-light leading-relaxed">
+                {catalogError} Please retry to load our published handcrafted collections.
+              </p>
+              <div className="pt-2">
+                <button
+                  onClick={() => loadCatalog()}
+                  className="px-6 py-2.5 bg-[#382419] text-white text-xs uppercase tracking-widest font-semibold hover:bg-[#A77B42] transition-colors cursor-pointer"
+                >
+                  Retry Loading Catalog
+                </button>
+              </div>
             </div>
           ) : filteredProducts.length > 0 ? (
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-8">

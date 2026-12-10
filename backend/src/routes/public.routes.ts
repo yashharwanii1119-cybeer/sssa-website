@@ -8,14 +8,14 @@ router.get('/products', async (req: Request, res: Response, next: NextFunction):
   try {
     const {
       page = '1',
-      limit = '30',
+      limit = '500',
       category = '',
       subcategory = '',
       search = '',
     } = req.query;
 
     const pageNum = Math.max(1, parseInt(page as string, 10) || 1);
-    const take = Math.min(500, Math.max(1, parseInt(limit as string, 10) || 100));
+    const take = Math.min(500, Math.max(1, parseInt(limit as string, 10) || 500));
     const skip = (pageNum - 1) * take;
 
     const where: any = {
@@ -43,7 +43,7 @@ router.get('/products', async (req: Request, res: Response, next: NextFunction):
         where,
         skip,
         take,
-        orderBy: { createdAt: 'desc' },
+        orderBy: [{ createdAt: 'desc' }, { id: 'asc' }],
         include: {
           category: { select: { title: true, slug: true } },
           subcategory: { select: { name: true, slug: true } },
@@ -72,6 +72,8 @@ router.get('/products', async (req: Request, res: Response, next: NextFunction):
     }));
 
     res.set('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+    res.set('Pragma', 'no-cache');
+    res.set('Expires', '0');
     res.json({
       products: formatted,
       pagination: {
@@ -90,14 +92,15 @@ router.get('/products', async (req: Request, res: Response, next: NextFunction):
 router.get('/categories', async (_req: Request, res: Response, next: NextFunction): Promise<void> => {
   try {
     const categories = await prisma.category.findMany({
-      orderBy: { displayOrder: 'asc' },
+      orderBy: [{ displayOrder: 'asc' }, { id: 'asc' }],
       include: {
         subcategories: {
-          orderBy: { displayOrder: 'asc' },
+          orderBy: [{ displayOrder: 'asc' }, { id: 'asc' }],
         },
       },
     });
 
+    res.set('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
     res.json(categories);
   } catch (err) {
     next(err);
