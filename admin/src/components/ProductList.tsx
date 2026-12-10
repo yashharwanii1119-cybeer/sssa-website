@@ -45,11 +45,15 @@ export const ProductList: React.FC<ProductListProps> = ({
   const [productToDelete, setProductToDelete] = useState<Product | null>(null);
   const [isConfirmingDelete, setIsConfirmingDelete] = useState(false);
 
-  const filtered = products.filter((p) => {
+  const safeProducts = Array.isArray(products) ? products : [];
+  const safeCategories = Array.isArray(categories) ? categories : [];
+
+  const filtered = safeProducts.filter((p) => {
+    const term = searchTerm.toLowerCase();
     const matchesSearch =
-      p.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      (p.sku && p.sku.toLowerCase().includes(searchTerm.toLowerCase())) ||
-      (p.material && p.material.toLowerCase().includes(searchTerm.toLowerCase()));
+      (p.name || '').toLowerCase().includes(term) ||
+      (p.sku || '').toLowerCase().includes(term) ||
+      (p.material || '').toLowerCase().includes(term);
 
     const matchesCategory =
       selectedCategory === 'ALL' || p.categoryId === selectedCategory;
@@ -131,7 +135,7 @@ export const ProductList: React.FC<ProductListProps> = ({
             className="px-3 py-1.5 rounded-lg border border-slate-200 text-xs bg-white focus:outline-none focus:border-[#A77B42]"
           >
             <option value="ALL">All Categories</option>
-            {categories.map((c) => (
+            {safeCategories.map((c) => (
               <option key={c.id} value={c.id}>
                 {c.title}
               </option>
@@ -165,7 +169,7 @@ export const ProductList: React.FC<ProductListProps> = ({
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 text-xs text-slate-700">
-              {loading && products.length === 0 ? (
+              {loading && safeProducts.length === 0 ? (
                 <tr>
                   <td colSpan={6} className="py-12 text-center text-slate-400">
                     <span className="inline-flex items-center gap-2">
@@ -176,8 +180,8 @@ export const ProductList: React.FC<ProductListProps> = ({
                 </tr>
               ) : filtered.length > 0 ? (
                 filtered.map((product) => {
-                  const cat = categories.find((c) => c.id === product.categoryId);
-                  const sub = cat?.subcategories.find((s) => s.id === product.subcategoryId);
+                  const cat = safeCategories.find((c) => c.id === product.categoryId);
+                  const sub = cat?.subcategories?.find((s) => s.id === product.subcategoryId);
                   const pendingAction = pendingActions[product.id];
                   const isBusy = Boolean(pendingAction);
 
@@ -186,9 +190,15 @@ export const ProductList: React.FC<ProductListProps> = ({
                       <td className="py-3 px-4">
                         <div className="flex items-center gap-3">
                           <img
-                            src={product.mainImage}
-                            alt={product.name}
-                            className="w-12 h-12 rounded-lg object-cover border border-slate-200 shrink-0"
+                            src={product.mainImage || '/images/furniture.jpg'}
+                            alt={product.name || 'Product'}
+                            onError={(e) => {
+                              const target = e.currentTarget;
+                              if (!target.src.includes('/images/furniture.jpg')) {
+                                target.src = '/images/furniture.jpg';
+                              }
+                            }}
+                            className="w-12 h-12 rounded-lg object-cover border border-slate-200 shrink-0 bg-slate-100"
                           />
                           <div>
                             <p className="font-bold text-slate-800 line-clamp-1">{product.name}</p>

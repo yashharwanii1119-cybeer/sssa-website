@@ -30,11 +30,11 @@ export const Navbar: React.FC<NavbarProps> = ({ user, onOpenPublicSite }) => {
 
         <div className="flex items-center gap-3">
           <div className="w-8 h-8 rounded-full bg-[#1E140E] text-[#C4975C] flex items-center justify-center font-bold text-xs">
-            {user.name.charAt(0)}
+            {(user?.name || user?.email || 'A').trim().charAt(0).toUpperCase()}
           </div>
           <div className="text-left hidden sm:block">
-            <p className="text-xs font-bold text-slate-800 leading-tight">{user.name}</p>
-            <p className="text-[10px] text-slate-500">{user.email}</p>
+            <p className="text-xs font-bold text-slate-800 leading-tight">{user?.name || 'Administrator'}</p>
+            <p className="text-[10px] text-slate-500">{user?.email || ''}</p>
           </div>
         </div>
       </div>

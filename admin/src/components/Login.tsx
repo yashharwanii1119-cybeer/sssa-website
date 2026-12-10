@@ -1,12 +1,14 @@
 import React, { useState } from 'react';
 import { Lock, Mail, ShieldAlert, ArrowRight, Eye, EyeOff } from 'lucide-react';
 import { User } from '../types';
+import { ADMIN_TOKEN_KEY, ADMIN_USER_KEY, sanitizeUser } from '../utils/storage';
 
 interface LoginProps {
   onLoginSuccess: (user: User) => void;
+  sessionNotice?: string | null;
 }
 
-export const Login: React.FC<LoginProps> = ({ onLoginSuccess }) => {
+export const Login: React.FC<LoginProps> = ({ onLoginSuccess, sessionNotice }) => {
   const [email, setEmail] = useState('admin@shreeshivshaktiart.com');
   const [password, setPassword] = useState('Sssa@Admin2026');
   const [showPassword, setShowPassword] = useState(false);
@@ -27,10 +29,20 @@ export const Login: React.FC<LoginProps> = ({ onLoginSuccess }) => {
       });
 
       if (res.ok) {
-        const data = await res.json();
-        localStorage.setItem('sssa_admin_token', data.token);
-        localStorage.setItem('sssa_admin_user', JSON.stringify(data.user));
-        onLoginSuccess(data.user);
+        const data = await res.json().catch(() => null);
+        const validUser = sanitizeUser(data?.user);
+        if (!data?.token || typeof data.token !== 'string' || !validUser) {
+          setError('Authentication response was incomplete. Please try again.');
+          setLoading(false);
+          return;
+        }
+        try {
+          localStorage.setItem(ADMIN_TOKEN_KEY, data.token);
+          localStorage.setItem(ADMIN_USER_KEY, JSON.stringify(validUser));
+        } catch {
+          // Proceed even if storage write is restricted
+        }
+        onLoginSuccess(validUser);
         return;
       } else {
         const errData = await res.json().catch(() => ({}));
@@ -62,10 +74,10 @@ export const Login: React.FC<LoginProps> = ({ onLoginSuccess }) => {
           </p>
         </div>
 
-        {error && (
+        {(error || sessionNotice) && (
           <div className="mb-6 p-3.5 bg-red-950/60 border border-red-800/40 rounded-lg text-xs text-red-200 flex items-center gap-2.5">
             <ShieldAlert className="w-4 h-4 text-red-400 shrink-0" />
-            <span>{error}</span>
+            <span>{error || sessionNotice}</span>
           </div>
         )}
 

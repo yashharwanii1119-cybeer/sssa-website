@@ -22,16 +22,23 @@ export const Dashboard: React.FC<DashboardProps> = ({
   onNavigate,
   onEditProduct,
 }) => {
-  const publishedCount = products.filter((p) => p.status === 'PUBLISHED').length;
-  const draftCount = products.filter((p) => p.status === 'DRAFT').length;
-  const recentProducts = [...products]
-    .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
+  const safeProducts = Array.isArray(products) ? products : [];
+  const safeCategories = Array.isArray(categories) ? categories : [];
+
+  const publishedCount = safeProducts.filter((p) => p.status === 'PUBLISHED').length;
+  const draftCount = safeProducts.filter((p) => p.status === 'DRAFT').length;
+  const safeTimestamp = (iso?: string) => {
+    const t = iso ? new Date(iso).getTime() : 0;
+    return Number.isFinite(t) ? t : 0;
+  };
+  const recentProducts = [...safeProducts]
+    .sort((a, b) => safeTimestamp(b.createdAt) - safeTimestamp(a.createdAt))
     .slice(0, 5);
 
   const stats = [
     {
       title: 'Total Products',
-      value: products.length,
+      value: safeProducts.length,
       icon: Package,
       colour: 'from-amber-600 to-amber-700',
       desc: 'All catalog items',
@@ -115,7 +122,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
         <div className="divide-y divide-slate-100">
           {recentProducts.length > 0 ? (
             recentProducts.map((p) => {
-              const cat = categories.find((c) => c.id === p.categoryId);
+              const cat = safeCategories.find((c) => c.id === p.categoryId);
               return (
                 <div
                   key={p.id}
@@ -124,14 +131,20 @@ export const Dashboard: React.FC<DashboardProps> = ({
                 >
                   <div className="flex items-center gap-3 min-w-0">
                     <img
-                      src={p.mainImage}
-                      alt={p.name}
-                      className="w-11 h-11 rounded-lg object-cover border border-slate-200 shrink-0"
+                      src={p.mainImage || '/images/furniture.jpg'}
+                      alt={p.name || 'Product'}
+                      onError={(e) => {
+                        const target = e.currentTarget;
+                        if (!target.src.includes('/images/furniture.jpg')) {
+                          target.src = '/images/furniture.jpg';
+                        }
+                      }}
+                      className="w-11 h-11 rounded-lg object-cover border border-slate-200 shrink-0 bg-slate-100"
                     />
                     <div className="min-w-0">
-                      <h4 className="text-xs font-bold text-slate-800 truncate">{p.name}</h4>
+                      <h4 className="text-xs font-bold text-slate-800 truncate">{p.name || 'Untitled Product'}</h4>
                       <p className="text-[11px] text-slate-500 truncate">
-                        {p.sku ? `${p.sku} • ` : ''}{cat?.title || 'Living Room'}
+                        {p.sku ? `${p.sku} • ` : ''}{p.category?.title || cat?.title || '—'}
                       </p>
                     </div>
                   </div>

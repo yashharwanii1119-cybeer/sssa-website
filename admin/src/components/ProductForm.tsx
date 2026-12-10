@@ -28,12 +28,13 @@ export const ProductForm: React.FC<ProductFormProps> = ({
   onCancel,
 }) => {
   const isEditing = Boolean(initialProduct);
+  const safeCategories = Array.isArray(categories) ? categories : [];
 
   const buildInitialFormState = (product?: Product | null) => ({
     name: product?.name || '',
     sku: product?.sku || '',
-    categoryId: product?.categoryId || categories[0]?.id || '',
-    subcategoryId: product?.subcategoryId || categories[0]?.subcategories[0]?.id || '',
+    categoryId: product?.categoryId || safeCategories[0]?.id || '',
+    subcategoryId: product?.subcategoryId || safeCategories[0]?.subcategories?.[0]?.id || '',
     status: product?.status || 'DRAFT',
     isFeatured: product?.isFeatured || false,
     shortDescription: product?.shortDescription || '',
@@ -46,19 +47,19 @@ export const ProductForm: React.FC<ProductFormProps> = ({
     weight: product?.weight || '',
     customizationAvailable: product?.customizationAvailable ?? true,
     mainImage: product?.mainImage || '',
-    tags: product?.tags?.join(', ') || '',
+    tags: Array.isArray(product?.tags) ? product.tags.join(', ') : '',
   });
 
   const [formData, setFormData] = useState(() => buildInitialFormState(initialProduct));
 
   const [galleryImages, setGalleryImages] = useState<ProductImage[]>(
-    initialProduct?.images || []
+    Array.isArray(initialProduct?.images) ? initialProduct.images : []
   );
 
   // Sync or reset state when switching between editing a product and creating a new one
   useEffect(() => {
     setFormData(buildInitialFormState(initialProduct));
-    setGalleryImages(initialProduct?.images || []);
+    setGalleryImages(Array.isArray(initialProduct?.images) ? initialProduct.images : []);
     setUploadError(null);
     setSuccessMessage(null);
   }, [initialProduct, categories]);
@@ -72,8 +73,10 @@ export const ProductForm: React.FC<ProductFormProps> = ({
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   // Dynamically update subcategories when main category changes
-  const activeCategory = categories.find((c) => c.id === formData.categoryId);
-  const availableSubcategories = activeCategory?.subcategories || [];
+  const activeCategory = safeCategories.find((c) => c.id === formData.categoryId);
+  const availableSubcategories = Array.isArray(activeCategory?.subcategories)
+    ? activeCategory.subcategories
+    : [];
 
   useEffect(() => {
     // If selected subcategory doesn't belong to selected category, reset it
@@ -646,7 +649,7 @@ export const ProductForm: React.FC<ProductFormProps> = ({
                 onChange={handleChange}
                 className="w-full px-3.5 py-2 rounded-lg border border-slate-200 text-xs bg-white focus:outline-none focus:border-[#A77B42]"
               >
-                {categories.map((c) => (
+                {safeCategories.map((c) => (
                   <option key={c.id} value={c.id}>
                     {c.title}
                   </option>

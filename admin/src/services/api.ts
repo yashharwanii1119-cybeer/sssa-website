@@ -1,6 +1,8 @@
 import { Category, Product, DashboardStats } from '../types';
+import { ADMIN_TOKEN_KEY } from '../utils/storage';
 
 const API_BASE_URL = import.meta.env.VITE_API_URL || 'https://sssa-website.onrender.com';
+const REQUEST_TIMEOUT_MS = 25_000;
 
 export class ApiError extends Error {
   status: number;
@@ -12,7 +14,12 @@ export class ApiError extends Error {
 }
 
 function getAuthHeaders(): HeadersInit {
-  const token = localStorage.getItem('sssa_admin_token');
+  let token: string | null = null;
+  try {
+    token = localStorage.getItem(ADMIN_TOKEN_KEY);
+  } catch {
+    token = null;
+  }
   return {
     'Content-Type': 'application/json',
     ...(token ? { Authorization: `Bearer ${token}` } : {}),
@@ -20,21 +27,42 @@ function getAuthHeaders(): HeadersInit {
 }
 
 async function requestJson<T>(path: string, init: RequestInit = {}): Promise<T> {
-  const res = await fetch(`${API_BASE_URL}${path}`, {
-    ...init,
-    headers: {
-      ...getAuthHeaders(),
-      ...(init.headers || {}),
-    },
-  });
+  const controller = new AbortController();
+  const timeoutId = window.setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
 
-  if (!res.ok) {
-    const errBody = await res.json().catch(() => ({}));
-    const message = errBody.message || `Request failed (${res.status} ${res.statusText})`;
-    throw new ApiError(message, res.status);
+  try {
+    const res = await fetch(`${API_BASE_URL}${path}`, {
+      ...init,
+      signal: init.signal || controller.signal,
+      headers: {
+        ...getAuthHeaders(),
+        ...(init.headers || {}),
+      },
+    });
+
+    if (!res.ok) {
+      const errBody = await res.json().catch(() => ({}));
+      const message =
+        typeof errBody?.message === 'string' && errBody.message
+          ? errBody.message
+          : `Request failed (${res.status} ${res.statusText})`;
+      throw new ApiError(message, res.status);
+    }
+
+    try {
+      return (await res.json()) as T;
+    } catch {
+      throw new ApiError('Server returned an unexpected non-JSON response.', res.status);
+    }
+  } catch (err: any) {
+    if (err instanceof ApiError) throw err;
+    if (err?.name === 'AbortError') {
+      throw new ApiError('Server request timed out. Please try again.', 408);
+    }
+    throw new ApiError(err?.message || 'Network error while contacting server.', 0);
+  } finally {
+    window.clearTimeout(timeoutId);
   }
-
-  return res.json();
 }
 
 export const adminApiService = {

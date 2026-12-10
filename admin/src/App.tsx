@@ -9,20 +9,24 @@ import { Login } from './components/Login';
 import { Product, Category, User } from './types';
 import { initialCategories } from './data/mockData';
 import { adminApiService, ApiError } from './services/api';
+import {
+  clearAdminAuthStorage,
+  readStoredProducts,
+  readStoredUser,
+  sanitizeCategories,
+  sanitizeProducts,
+  writeStoredProducts,
+} from './utils/storage';
 
 export function App() {
-  const [currentUser, setCurrentUser] = useState<User | null>(() => {
-    const savedUser = localStorage.getItem('sssa_admin_user');
-    const savedToken = localStorage.getItem('sssa_admin_token');
-    if (savedUser && savedToken) {
-      try {
-        return JSON.parse(savedUser);
-      } catch {
-        return null;
-      }
-    }
-    return null;
-  });
+  const initialSessionRef = useRef(readStoredUser());
+
+  const [currentUser, setCurrentUser] = useState<User | null>(initialSessionRef.current.user);
+  const [sessionNotice, setSessionNotice] = useState<string | null>(
+    initialSessionRef.current.expired
+      ? 'Your previous session expired. Please sign in again.'
+      : null
+  );
 
   const [activeTab, setActiveTab] = useState<string>('dashboard');
   const [products, setProducts] = useState<Product[]>([]);
@@ -32,25 +36,32 @@ export function App() {
   const [pendingActions, setPendingActions] = useState<Record<string, string>>({});
   const hasLoadedFromApiRef = useRef<boolean>(false);
 
-  const [categories, setCategories] = useState<Category[]>(initialCategories);
+  const [categories, setCategories] = useState<Category[]>(() => sanitizeCategories(initialCategories));
   const [editingProduct, setEditingProduct] = useState<Product | null>(null);
 
-  const handleSessionExpired = useCallback(() => {
-    localStorage.removeItem('sssa_admin_token');
-    localStorage.removeItem('sssa_admin_user');
+  const handleSessionExpired = useCallback((notice = 'Your session expired. Please sign in again.') => {
+    clearAdminAuthStorage();
     hasLoadedFromApiRef.current = false;
     setProducts([]);
+    setEditingProduct(null);
+    setActiveTab('dashboard');
     setCurrentUser(null);
     setApiError(null);
     setFeedback(null);
+    setSessionNotice(notice);
   }, []);
 
   const isAuthError = (err: unknown): boolean => {
     if (err instanceof ApiError) {
       return err.status === 401 || err.status === 403;
     }
-    const msg = (err as any)?.message || '';
-    return msg.includes('401') || msg.includes('403') || msg.includes('Unauthorized') || msg.includes('Invalid or expired token');
+    const msg = String((err as any)?.message || '');
+    return (
+      msg.includes('401') ||
+      msg.includes('403') ||
+      msg.includes('Unauthorized') ||
+      msg.includes('Invalid or expired token')
+    );
   };
 
   const fetchAllCatalogData = useCallback(async () => {
@@ -68,22 +79,24 @@ export function App() {
         adminApiService.getProducts({ page: 1, limit: 500 }),
       ]);
 
-      if (catsResult && catsResult.length > 0) {
-        setCategories(catsResult);
+      const safeCats = sanitizeCategories(catsResult);
+      if (safeCats.length > 0) {
+        setCategories(safeCats);
       }
 
-      const allProducts = [...(firstPage.products || [])];
-      const totalPages = firstPage.pagination?.totalPages || 1;
+      const rawProducts: unknown[] = Array.isArray(firstPage?.products) ? [...firstPage.products] : [];
+      const totalPages = Number(firstPage?.pagination?.totalPages) || 1;
       for (let page = 2; page <= totalPages; page++) {
         const nextPage = await adminApiService.getProducts({ page, limit: 500 });
-        if (nextPage.products) {
-          allProducts.push(...nextPage.products);
+        if (Array.isArray(nextPage?.products)) {
+          rawProducts.push(...nextPage.products);
         }
       }
 
+      const safeProducts = sanitizeProducts(rawProducts);
       hasLoadedFromApiRef.current = true;
-      setProducts(allProducts);
-      localStorage.setItem('sssa_admin_products', JSON.stringify(allProducts));
+      setProducts(safeProducts);
+      writeStoredProducts(safeProducts);
     } catch (err: any) {
       if (isAuthError(err)) {
         handleSessionExpired();
@@ -91,13 +104,8 @@ export function App() {
       }
       console.warn('Could not fetch products from API:', err);
       setApiError(err?.message || 'Unable to connect to live database. Please check your connection.');
-      const saved = localStorage.getItem('sssa_admin_products');
-      if (saved && !hasLoadedFromApiRef.current) {
-        try {
-          setProducts(JSON.parse(saved));
-        } catch {
-          setProducts([]);
-        }
+      if (!hasLoadedFromApiRef.current) {
+        setProducts(readStoredProducts());
       }
     } finally {
       setLoading(false);
@@ -114,15 +122,17 @@ export function App() {
   // Keep local backup synced only after initial live load succeeds
   useEffect(() => {
     if (hasLoadedFromApiRef.current) {
-      localStorage.setItem('sssa_admin_products', JSON.stringify(products));
+      writeStoredProducts(products);
     }
   }, [products]);
 
   const handleLogout = () => {
-    localStorage.removeItem('sssa_admin_token');
-    localStorage.removeItem('sssa_admin_user');
+    clearAdminAuthStorage();
     hasLoadedFromApiRef.current = false;
     setProducts([]);
+    setEditingProduct(null);
+    setActiveTab('dashboard');
+    setSessionNotice(null);
     setCurrentUser(null);
   };
 
@@ -150,19 +160,24 @@ export function App() {
       throw apiErr;
     }
 
+    const [normalized] = sanitizeProducts([savedProduct]);
+    if (!normalized) {
+      throw new Error('Server returned an unexpected product payload.');
+    }
+
     if (editingProduct) {
       setProducts((prev) =>
-        prev.map((p) => (p.id === editingProduct.id ? savedProduct : p))
+        prev.map((p) => (p.id === editingProduct.id ? normalized : p))
       );
       setFeedback({
         type: 'success',
-        message: `"${savedProduct.name}" updated (${savedProduct.status === 'PUBLISHED' ? 'Live' : 'Draft'}).`,
+        message: `"${normalized.name}" updated (${normalized.status === 'PUBLISHED' ? 'Live' : 'Draft'}).`,
       });
     } else {
-      setProducts((prev) => [savedProduct, ...prev.filter((p) => p.id !== savedProduct.id)]);
+      setProducts((prev) => [normalized, ...prev.filter((p) => p.id !== normalized.id)]);
       setFeedback({
         type: 'success',
-        message: `"${savedProduct.name}" created (${savedProduct.status === 'PUBLISHED' ? 'Live' : 'Draft'}).`,
+        message: `"${normalized.name}" created (${normalized.status === 'PUBLISHED' ? 'Live' : 'Draft'}).`,
       });
     }
 
@@ -188,7 +203,6 @@ export function App() {
         handleSessionExpired();
         return false;
       }
-      // If already deleted in DB (404), synchronize local state with DB
       if (apiErr instanceof ApiError && apiErr.status === 404) {
         setProducts((prev) => prev.filter((p) => p.id !== id));
         setFeedback({
@@ -218,7 +232,10 @@ export function App() {
 
     try {
       const duplicated = await adminApiService.duplicateProduct(product.id);
-      setProducts((prev) => [duplicated, ...prev]);
+      const [normalized] = sanitizeProducts([duplicated]);
+      if (normalized) {
+        setProducts((prev) => [normalized, ...prev]);
+      }
       setFeedback({
         type: 'success',
         message: `Duplicated "${product.name}" as Draft.`,
@@ -293,7 +310,16 @@ export function App() {
   };
 
   if (!currentUser) {
-    return <Login onLoginSuccess={(user) => setCurrentUser(user)} />;
+    return (
+      <Login
+        sessionNotice={sessionNotice}
+        onLoginSuccess={(user) => {
+          setSessionNotice(null);
+          setActiveTab('dashboard');
+          setCurrentUser(user);
+        }}
+      />
+    );
   }
 
   return (
